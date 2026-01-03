@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Pemprosesan Pelan (SPP)</title>
+    <style>
+        :root {
+            --bg-main: #f0f2f5; --bg-card: #ffffff; --text-utama: #333333;
+            --text-label: #666666; --border-warna: #dddddd; --header-color: #1a73e8;
+        }
+        [data-theme="dark"] {
+            --bg-main: #121212; --bg-card: #1e1e1e; --text-utama: #ffffff;
+            --text-label: #bbbbbb; --border-warna: #333333; --header-color: #0d47a1;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg-main); color: var(--text-utama); margin: 0; transition: 0.3s; }
+        .header { background: var(--header-color); color: white; padding: 15px 30px; display: flex; align-items: center; justify-content: space-between; }
+        .wrapper { display: flex; padding: 20px; gap: 20px; max-width: 1600px; margin: auto; }
+        
+        .dashboard-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 25px; }
+        .stat-card { background: var(--bg-card); padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); text-align: center; border-bottom: 5px solid #ddd; }
+        .stat-card h3 { margin: 0; font-size: 28px; }
+
+        .sidebar { width: 260px; background: var(--bg-card); border-radius: 12px; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); height: fit-content; }
+        .menu-item { padding: 12px; cursor: pointer; border-radius: 8px; margin-bottom: 5px; display: flex; align-items: center; gap: 10px; border-left: 4px solid transparent; }
+        .menu-item.active { background: var(--header-color); color: white !important; }
+        
+        .main-content { flex: 1; display: flex; flex-direction: column; gap: 20px; }
+        .card { background: var(--bg-card); padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        
+        .form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { margin-bottom: 5px; font-weight: 600; font-size: 11px; color: var(--text-label); text-transform: uppercase; }
+        input, select { padding: 10px; border: 1px solid var(--border-warna); border-radius: 6px; background: var(--bg-card); color: var(--text-utama); }
+        
+        .action-bars { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        button.utama { padding: 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; color: white; flex: 1; min-width: 120px; }
+        .btn-simpan { background: #28a745; }
+        .btn-padam { background: #dc3545; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--border-warna); vertical-align: top; }
+        
+        #modalStatus { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:9999; justify-content:center; align-items:center; }
+    
+        /* Memastikan tajuk dan isi sel Status & Jangka Masa berada di tengah */
+        table th:nth-child(4), table td:nth-child(4),
+        table th:nth-child(5), table td:nth-child(5) {
+            text-align: center;
+            vertical-align: middle;
+        }
+
+        /* Memperkemas paparan status supaya dot dan teks selari */
+        .status-pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h2>🏗️ Sistem Pemprosesan Pelan</h2>
+    <button onclick="toggleDarkMode()" id="darkModeBtn" style="background:rgba(255,255,255,0.2); border:none; color:white; padding:8px 15px; border-radius:20px; cursor:pointer;">🌙 Mode Gelap</button>
+</div>
+
+<div class="wrapper">
+    <div class="sidebar">
+        <h4>Menu Utama</h4>
+        <div id="menuKategori"></div>
+        <hr style="border:0; border-top:1px solid var(--border-warna); margin: 20px 0;">
+        <h4>Backup & Laporan</h4>
+        <button onclick="exportData()" class="utama" style="width:100%; margin-bottom:8px; background:#6f42c1;">📤 Export JSON</button>
+        <button onclick="exportCSV()" class="utama" style="width:100%; margin-bottom:8px; background:#1d6f42;">📊 Export Excel</button>
+        <hr style="border:0; border-top:1px solid var(--border-warna); margin: 10px 0;">
+        <h4>Muat Naik Data</h4>
+        <button onclick="triggerImport('JSON')" class="utama" style="width:100%; margin-bottom:8px; background:#555;">📥 Import JSON</button>
+        <button onclick="triggerImport('CSV')" class="utama" style="width:100%; background:#1d6f42;">📥 Import CSV (Excel)</button>
+
+<input type="file" id="importFile" style="display:none" onchange="prosesImport(event)">
+    </div>
+
+    <div class="main-content">
+        <div class="dashboard-grid">
+            <div class="stat-card" style="border-color: #1a73e8;"><h3 id="statTotal">0</h3><p>Jumlah Fail</p></div>
+            <div class="stat-card" style="border-color: #ff9800;"><h3 id="statProses">0</h3><p>Dalam Proses</p></div>
+            <div class="stat-card" style="border-color: #28a745;"><h3 id="statSokong">0</h3><p>Disokong</p></div>
+            <div class="stat-card" style="border-color: #dc3545;"><h3 id="statTolak">0</h3><p>Ditolak</p></div>
+        </div>
+
+        <div class="card">
+            <input type="hidden" id="editIndex" value="-1">
+            <div class="form-grid">
+                <div class="form-group"><label>Tarikh Terima</label><input type="date" id="tarikhTerima"></div>
+                <div class="form-group"><label>No. Fail</label><input type="text" id="noFail"></div>
+                <div class="form-group"><label>Pemilikan</label><select id="pemilikan"><option value="SWASTA">SWASTA</option><option value="KERAJAAN">KERAJAAN</option></select></div>
+                <div class="form-group" style="grid-column: span 2;"><label>Nama Projek</label><input type="text" id="namaProjek"></div>
+                <div class="form-group"><label>Kategori</label><select id="katPermohonan"><option value="KOMPLEKS PERDAGANGAN">KOMPLEKS PERDAGANGAN</option><option value="KEDAI">KEDAI</option><option value="LAIN-LAIN">LAIN-LAIN</option></select></div>
+                <div class="form-group"><label>Perunding</label><input type="text" id="perunding"></div>
+                <div class="form-group"><label>Pegawai Proses</label><input type="text" id="pegawai"></div>
+                <div class="form-group"><label>Bil. Mesyuarat</label><input type="text" id="bilMesyuarat" placeholder="Cth: 1/2026">
+        </div>
+            </div>
+            <div class="action-bars">
+                <button class="utama btn-simpan" id="btnUtama" onclick="hantarData()">💾 Simpan Data</button>
+                <button class="utama btn-padam" onclick="padamTerpilih()">🗑️ Padam Terpilih</button>
+            </div>
+            <input type="text" id="kotakCarian" placeholder="🔍 Cari projek, no fail, perunding..." onkeyup="tapisData()" style="width:100%; padding:12px; border-radius:8px; border:1px solid var(--border-warna); background:var(--bg-card); color:var(--text-utama); margin-bottom:15px;">
+            <table>
+                <thead>
+                    <tr>
+                        <th width="30"><input type="checkbox" id="checkAll" onclick="toggleSemua()"></th>
+                        <th>NO. FAIL</th>
+                        <th>PROJEK / PERUNDING / KATEGORI / PEGAWAI</th>
+                        <th>STATUS</th>
+                        <th>JANGKA MASA PEARAKUAN</th>
+                        <th>TINDAKAN</th>
+                    </tr>
+                </thead>
+                <tbody id="isiJadual"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="modalStatus">
+    <div class="card" style="width:400px; padding:25px;">
+        <h3>⚖️ Kemaskini Keputusan</h3>
+        <input type="hidden" id="modalIndex">
+        <div class="form-group" style="margin-bottom:15px;">
+            <label>Keputusan</label>
+            <select id="modalStatusInput"><option value="SOKONG">SOKONG</option><option value="TOLAK">TOLAK</option></select>
+        </div>
+        <div class="form-group" style="margin-bottom:20px;">
+            <label>Tarikh Keputusan</label><input type="date" id="modalTarikhInput">
+        </div>
+        <div style="display:flex; gap:10px;">
+            <button onclick="simpanStatusModal()" style="flex:2; background:#28a745; color:white; border:none; padding:12px; border-radius:6px; cursor:pointer;">💾 Simpan</button>
+            <button onclick="tutupModal()" style="flex:1; background:#6c757d; color:white; border:none; padding:12px; border-radius:6px; cursor:pointer;">Batal</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API = "http://192.168.1.11:5000/api/pelan";
+    let dataGlobal = [];
+    let statusFilter = "Semua";
+
+    const senaraiStatus = [
+        { nama: "Dalam Proses", ikon: "⏳", warna: "#ff9800" },
+        { nama: "Sokong", ikon: "✅", warna: "#28a745" },
+        { nama: "Tolak", ikon: "❌", warna: "#dc3545" }
+    ];
+
+    window.onload = () => { binaMenu(); muatData(); };
+
+    function binaMenu() {
+        const menu = document.getElementById('menuKategori');
+        menu.innerHTML = `<div class="menu-item active" onclick="tapisStatus('Semua', this)">🏠 Semua Pelan</div>`;
+        senaraiStatus.forEach(s => {
+            menu.innerHTML += `<div class="menu-item" onclick="tapisStatus('${s.nama}', this)" style="border-left:4px solid ${s.warna}">${s.ikon} ${s.nama}</div>`;
+        });
+    }
+
+    async function muatData() {
+        try {
+            const res = await fetch(API + "?t=" + new Date().getTime());
+            dataGlobal = await res.json();
+            kemaskiniDashboard();
+            paparkanJadual();
+        } catch (e) { console.log("Ralat sambungan API"); }
+    }
+
+    function formatTarikh(tarikhInput) {
+        if (!tarikhInput) return "-";
+        const d = new Date(tarikhInput);
+        if (isNaN(d.getTime())) return tarikhInput;
+        return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+    }
+
+    function paparkanJadual() {
+        const tbody = document.getElementById('isiJadual');
+        tbody.innerHTML = "";
+        dataGlobal.forEach((item, index) => {
+            const currentStatus = (item.status || "DALAM PROSES").toUpperCase();
+            if (statusFilter !== "Semua" && currentStatus !== statusFilter.toUpperCase()) return;
+
+            const sInfo = senaraiStatus.find(s => s.nama.toUpperCase() === currentStatus) || {warna:'#666'};
+            const jMasa = kiraHari(item.tarikhTerima, item.tarikhKeputusan);
+
+            tbody.innerHTML += `<tr>
+                <td><input type="checkbox" class="chk" value="${index}"></td>
+                <td><b>${item.noFail}</b></td>
+                <td>
+                    <strong>${item.namaProjek}</strong><br>
+                    <small style="color:#d93025; font-weight:bold;">🏗️ ${item.perunding || 'TIADA PERUNDING'}</small><br>
+                    <small style="color:#888;">📁 ${item.katPermohonan || ''}</small> | 
+                    <small style="color:var(--header-color); font-weight:600;">👤 ${item.pegawai || 'TIADA PEGAWAI'}</small>
+                </td>
+                <td><span style="color:${sInfo.warna}; font-weight:bold;">● ${currentStatus}</span><br><small>${formatTarikh(item.tarikhKeputusan)}</small></td>
+                <td><b style="color:#1a73e8;">${jMasa}</b></td>
+                <td><button onclick='sediaEdit(${index})'>✏️</button> <button onclick='bukaModal(${index})'>⚖️</button></td>
+            </tr>`;
+        });
+    }
+
+    async function hantarData() {
+        const idx = parseInt(document.getElementById('editIndex').value);
+        const data = {
+            tarikhTerima: document.getElementById('tarikhTerima').value,
+            noFail: document.getElementById('noFail').value.toUpperCase(),
+            pemilikan: document.getElementById('pemilikan').value,
+            namaProjek: document.getElementById('namaProjek').value.toUpperCase(),
+            katPermohonan: document.getElementById('katPermohonan').value,
+            perunding: document.getElementById('perunding').value.toUpperCase(),
+            pegawai: document.getElementById('pegawai').value.toUpperCase(),
+            bilMesyuarat: document.getElementById('bilMesyuarat').value.toUpperCase(),
+            status: idx === -1 ? "DALAM PROSES" : dataGlobal[idx].status,
+            tarikhKeputusan: idx === -1 ? "" : dataGlobal[idx].tarikhKeputusan
+        };
+
+        const res = await fetch(API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ editIndex: idx, data: data })
+        });
+        if (res.ok) { await muatData(); resetBorang(); alert("Data berjaya disimpan!"); }
+    }
+
+    async function padamTerpilih() {
+        const terpilih = Array.from(document.querySelectorAll('.chk:checked')).map(c => parseInt(c.value));
+        if (terpilih.length === 0) return alert("Pilih data untuk dipadam");
+        
+        if (confirm("Padam " + terpilih.length + " rekod?")) {
+            const dataBaru = dataGlobal.filter((_, i) => !terpilih.includes(i));
+            const res = await fetch(API + "/import", {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ fullData: dataBaru })
+            });
+            if (res.ok) { await muatData(); document.getElementById('checkAll').checked = false; }
+        }
+    }
+
+    function sediaEdit(i) {
+        const itm = dataGlobal[i];
+        document.getElementById('editIndex').value = i;
+        document.getElementById('tarikhTerima').value = itm.tarikhTerima;
+        document.getElementById('noFail').value = itm.noFail;
+        document.getElementById('namaProjek').value = itm.namaProjek;
+        document.getElementById('perunding').value = itm.perunding || "";
+        document.getElementById('pegawai').value = itm.pegawai;
+        document.getElementById('katPermohonan').value = itm.katPermohonan;
+        document.getElementById('btnUtama').innerText = "🔄 Kemaskini Data";
+        window.scrollTo(0,0);
+    }
+
+    function toggleDarkMode() {
+        const html = document.documentElement;
+        const btn = document.getElementById('darkModeBtn');
+        if (html.getAttribute('data-theme') === 'dark') {
+            html.setAttribute('data-theme', 'light');
+            btn.innerHTML = "🌙 Mode Gelap";
+        } else {
+            html.setAttribute('data-theme', 'dark');
+            btn.innerHTML = "☀️ Mode Terang";
+        }
+    }
+
+    // --- Utility & Dash Logic ---
+    function kiraHari(mula, tamat) {
+        if (!mula || !tamat) return "-";
+        const d1 = new Date(mula); const d2 = new Date(tamat);
+        const beza = Math.floor((d2 - d1) / (1000 * 60 * 60 * 24));
+        return beza >= 0 ? beza + " HARI" : "Ralat";
+    }
+
+    function kemaskiniDashboard() {
+        document.getElementById('statTotal').innerText = dataGlobal.length;
+        document.getElementById('statProses').innerText = dataGlobal.filter(i => (i.status || "DALAM PROSES").toUpperCase() === "DALAM PROSES").length;
+        document.getElementById('statSokong').innerText = dataGlobal.filter(i => (i.status || "").toUpperCase() === "SOKONG").length;
+        document.getElementById('statTolak').innerText = dataGlobal.filter(i => (i.status || "").toUpperCase() === "TOLAK").length;
+    }
+
+    function resetBorang() {
+        document.getElementById('editIndex').value = "-1";
+        document.querySelectorAll('.form-grid input').forEach(i => i.value = "");
+        document.getElementById('btnUtama').innerText = "💾 Simpan Data";
+    }
+
+    function bukaModal(i) { document.getElementById('modalIndex').value = i; document.getElementById('modalStatus').style.display = 'flex'; }
+    function tutupModal() { document.getElementById('modalStatus').style.display = 'none'; }
+
+    async function simpanStatusModal() {
+        const idx = parseInt(document.getElementById('modalIndex').value);
+        const payload = { editIndex: idx, data: { ...dataGlobal[idx], status: document.getElementById('modalStatusInput').value, tarikhKeputusan: document.getElementById('modalTarikhInput').value } };
+        await fetch(API, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+        tutupModal(); await muatData();
+    }
+
+    function tapisStatus(s, el) {
+        statusFilter = s;
+        document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
+        el.classList.add('active');
+        paparkanJadual();
+    }
+
+    function tapisData() {
+        const cari = document.getElementById('kotakCarian').value.toUpperCase();
+        document.querySelectorAll('#isiJadual tr').forEach(row => {
+            row.style.display = row.innerText.toUpperCase().includes(cari) ? "" : "none";
+        });
+    }
+
+    function toggleSemua() {
+        const master = document.getElementById('checkAll');
+        document.querySelectorAll('.chk').forEach(c => c.checked = master.checked);
+    }
+    
+    let currentImportType = "";
+
+function triggerImport(type) {
+    currentImportType = type;
+    const fileInput = document.getElementById('importFile');
+    fileInput.accept = type === "JSON" ? ".json" : ".csv";
+    fileInput.click();
+}
+
+async function prosesImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        let dataUntukHantar = [];
+        const content = e.target.result;
+
+        try {
+            if (currentImportType === "JSON") {
+                dataUntukHantar = JSON.parse(content);
+            } else {
+                dataUntukHantar = csvToJSON(content);
+            }
+
+            if (confirm(`Import ${dataUntukHantar.length} rekod? Data sedia ada akan digantikan.`)) {
+                const res = await fetch(API + "/import", {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fullData: dataUntukHantar })
+                });
+
+                if (res.ok) {
+                    alert("✅ Import Berjaya!");
+                    await muatData();
+                }
+            }
+        } catch (err) {
+            alert("❌ Format fail tidak sah! Sila semak kandungan fail anda.");
+            console.error(err);
+        }
+    };
+    reader.readAsText(file);
+    event.target.value = ''; // Reset input supaya boleh pilih fail yang sama semula
+}
+
+// Fungsi penukar CSV ke JSON
+function csvToJSON(csv) {
+    const lines = csv.split("\n");
+    const result = [];
+    const headers = lines[0].split(",");
+
+    for (let i = 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue; // Abaikan baris kosong
+        const currentline = lines[i].split(",");
+        const obj = {};
+        
+        // Memetakan kolum CSV ke dalam objek JSON sistem
+        // Pastikan susunan kolum CSV anda: NoFail, TarikhTerima, NamaProjek, Kategori, Pemilikan, Perunding, Pegawai, Status, TarikhKeputusan, BilMesyuarat
+        obj.noFail = currentline[0]?.replace(/"/g, "").trim();
+        obj.tarikhTerima = currentline[1]?.replace(/"/g, "").trim();
+        obj.namaProjek = currentline[2]?.replace(/"/g, "").trim();
+        obj.katPermohonan = currentline[3]?.replace(/"/g, "").trim();
+        obj.pemilikan = currentline[4]?.replace(/"/g, "").trim();
+        obj.perunding = currentline[5]?.replace(/"/g, "").trim();
+        obj.pegawai = currentline[6]?.replace(/"/g, "").trim();
+        obj.status = currentline[7]?.replace(/"/g, "").trim() || "DALAM PROSES";
+        obj.tarikhKeputusan = currentline[8]?.replace(/"/g, "").trim() || "";
+        obj.bilMesyuarat = currentline[9]?.replace(/"/g, "").trim() || "";
+        
+        result.push(obj);
+    }
+    return result;
+}
+
+    function exportData() {
+        const blob = new Blob([JSON.stringify(dataGlobal, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = `Backup_Pelan.json`; a.click();
+    }
+</script>
+</body>
+</html>
